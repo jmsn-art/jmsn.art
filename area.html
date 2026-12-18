@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Field Area">
+<meta name="theme-color" content="#12181f">
+<title>Field area</title>
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f2,#0e1116);--card:light-dark(#fff,#171c24);--ink:light-dark(#12181f,#eef1f4);--mute:light-dark(#5b6570,#9aa5b1);--line:light-dark(#dde1e4,#2a313b);--acc:#ff5a1f;--ok:#1f9d55;--warn:#e0a100;--bad:#d93025}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,-apple-system,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:48px;border:0;border-radius:12px;padding:0 16px;font-weight:700;cursor:pointer;background:var(--card);border:1px solid var(--line)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.45}
+.wrap{max-width:640px;margin:0 auto;padding:12px 16px 40px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 12px}
+h1{font-size:28px;line-height:1.05;margin:0;font-weight:800;letter-spacing:-.02em}
+.pill{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;padding:6px 12px;border-radius:99px;background:var(--card);border:1px solid var(--line);white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mute)}
+#warn{display:none;background:var(--bad);color:#fff;padding:10px 14px;border-radius:12px;margin-bottom:12px;font-size:14px}
+</style>
+<header>
+  <h1>Field area</h1>
+  <div class="pill" id="gpsPill"><span class="dot" id="gpsDot"></span><span id="gpsTxt">GPS off</span></div>
+</header>
+<div id="warn"></div>
+
+<style>
+.map{position:relative;background:#12181f;border-radius:18px;overflow:hidden;aspect-ratio:1/1;max-height:52vh;width:100%}
+.map svg{width:100%;height:100%;display:block}
+.map .hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:#9aa5b1;padding:24px;font-size:15px;pointer-events:none}
+.read{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:10px;margin:12px 0}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.lab{font-size:13px;color:var(--mute);font-weight:600}
+.big{font-size:40px;line-height:1.05;font-weight:800;letter-spacing:-.02em}
+.mid{font-size:24px;line-height:1.1;font-weight:800}
+.sub{font-size:13px;color:var(--mute)}
+.unit{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.unit button{min-height:36px;padding:0 10px;font-size:14px;border-radius:99px}
+.unit button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+</style>
+<div class="map" id="map"><svg id="svg" aria-label="Shape of measured area"></svg><div class="hint" id="hint">Stand at a corner and tap “Mark corner,” or switch to Walk and go around the edge.</div></div>
+<div class="read">
+  <div class="box"><div class="lab">Area</div><div class="big" id="areaBig">0</div><div class="sub" id="areaSub">&nbsp;</div>
+    <div class="unit" id="units"></div></div>
+  <div class="box"><div class="lab">Perimeter</div><div class="mid" id="perim">0 ft</div><div class="sub" id="perimM">0 m</div>
+    <div class="lab" style="margin-top:10px">Points</div><div class="mid" id="count">0</div></div>
+</div>
+
+<style>
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;gap:4px;margin-bottom:10px}
+.seg button{border:0;min-height:42px;background:transparent}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#main{width:100%;min-height:64px;font-size:20px;background:var(--acc);color:#fff;border:0;border-radius:16px}
+#main.on{background:var(--bad)}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.save{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
+input[type=text],input[type=number],textarea,select{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:10px 12px}
+.msg{min-height:22px;font-size:14px;color:var(--mute);margin-top:8px}
+</style>
+<div class="seg" role="group" aria-label="Mode">
+  <button id="mCorner" aria-pressed="true">Corners</button>
+  <button id="mWalk" aria-pressed="false">Walk</button>
+</div>
+<button id="main">Mark corner</button>
+<div class="row">
+  <button id="undo">Undo</button>
+  <button id="clear">Clear</button>
+  <button id="copy">Copy</button>
+</div>
+<div class="save">
+  <input type="text" id="name" placeholder="Name this measurement" autocomplete="off">
+  <button id="saveBtn">Save</button>
+</div>
+<div class="msg" id="msg" role="status"></div>
+
+<style>
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 14px;margin-top:12px}
+summary{min-height:48px;display:flex;align-items:center;font-weight:700;cursor:pointer}
+.set{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:8px 12px;align-items:center;padding-bottom:12px}
+.set label{font-size:15px}
+.set small{display:block;color:var(--mute);font-size:13px}
+.list{list-style:none;margin:0;padding:0 0 10px}
+.list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.list li b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list li span{font-size:13px;color:var(--mute)}
+.list button{min-height:40px;padding:0 12px;font-size:14px}
+</style>
+<details>
+  <summary>Saved measurements</summary>
+  <ul class="list" id="list"></ul>
+</details>
+<details>
+  <summary>Settings</summary>
+  <div class="set">
+    <label for="avgSec">Corner averaging<small>Seconds of GPS readings averaged per corner</small></label><input type="number" id="avgSec" min="1" max="60" value="6">
+    <label for="spacing">Walk spacing<small>Meters between auto points</small></label><input type="number" id="spacing" min="1" max="50" value="3">
+    <label for="maxAcc">Max GPS error<small>Ignore readings worse than this (m)</small></label><input type="number" id="maxAcc" min="2" max="100" value="12">
+  </div>
+</details>
+<details>
+  <summary>Enter coordinates by hand</summary>
+  <p class="sub">One “lat, lng” per line, in order around the shape (the format Google Maps copies).</p>
+  <textarea id="manual" rows="5" placeholder="41.2352, -95.9381&#10;41.2352, -95.9370&#10;41.2344, -95.9370"></textarea>
+  <div style="display:flex;gap:8px;margin:8px 0 12px"><button id="loadManual">Load points</button><button id="dl">Download GeoJSON</button></div>
+</details>
+<p class="sub" style="margin-top:16px">Phone GPS is usually good to about 3–5 m in the open. Use corner averaging and a clear sky for best results. Not a survey.</p>
+
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const R=6378137,rad=d=>d*Math.PI/180;
+const UNITS=[['ac','acres',m=>m/4046.8564224],['sqft','sq ft',m=>m*10.7639104],['m2','m²',m=>m],['ha','ha',m=>m/1e4]];
+const S={pts:[],mode:'corner',watch:null,fix:null,walking:false,sampling:null,unit:'ac',saved:[]};
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+function area(p){
+  if(p.length<3)return 0;let s=0;
+  for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];s+=rad(b.lng-a.lng)*(2+Math.sin(rad(a.lat))+Math.sin(rad(b.lat)))}
+  return Math.abs(s*R*R/2);
+}
+function dist(a,b){
+  const dLat=rad(b.lat-a.lat),dLng=rad(b.lng-a.lng);
+  const h=Math.sin(dLat/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+function perim(p){let s=0;for(let i=1;i<p.length;i++)s+=dist(p[i-1],p[i]);if(p.length>2)s+=dist(p[p.length-1],p[0]);return s}
+const fmt=(n,d=0)=>n.toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d});
+const fmtU=(m2,u)=>{const x=UNITS.find(z=>z[0]===u)[2](m2);return u==='ac'||u==='ha'?fmt(x,x<10?3:2):fmt(x)};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const say=t=>$('msg').textContent=t;
+
+function render(){
+  const p=S.pts,a=area(p),pr=perim(p);
+  $('areaBig').textContent=fmtU(a,S.unit)+' '+UNITS.find(z=>z[0]===S.unit)[1];
+  $('areaSub').textContent=UNITS.filter(z=>z[0]!==S.unit).map(z=>fmtU(a,z[0])+' '+z[1]).join(' · ');
+  $('perim').textContent=fmt(pr*3.28084)+' ft';
+  $('perimM').textContent=fmt(pr,1)+' m';
+  $('count').textContent=p.length;
+  $('units').innerHTML=UNITS.map(z=>`<button data-u="${z[0]}" aria-pressed="${z[0]===S.unit}">${z[1]}</button>`).join('');
+  $('hint').style.display=p.length||S.fix?'none':'flex';
+  $('undo').disabled=$('clear').disabled=!p.length;
+  $('copy').disabled=$('saveBtn').disabled=p.length<3;
+  draw();
+  ls.set('fa.cur',p);
+}
+
+function draw(){
+  const svg=$('svg'),W=svg.clientWidth||300,H=svg.clientHeight||300;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const all=S.pts.slice();if(S.fix)all.push(S.fix);
+  if(!all.length){svg.innerHTML='';return}
+  const lat0=all[0].lat,lng0=all[0].lng,k=Math.cos(rad(lat0));
+  const xy=q=>[(q.lng-lng0)*k*111320,(q.lat-lat0)*110540];
+  const P=all.map(xy);
+  let x0=Math.min(...P.map(v=>v[0])),x1=Math.max(...P.map(v=>v[0])),y0=Math.min(...P.map(v=>v[1])),y1=Math.max(...P.map(v=>v[1]));
+  const span=Math.max(x1-x0,y1-y0,20),pad=34,sc=(Math.min(W,H)-pad*2)/span;
+  const cx=(x0+x1)/2,cy=(y0+y1)/2;
+  const T=v=>[W/2+(v[0]-cx)*sc,H/2-(v[1]-cy)*sc];
+  // grid: 10 m or 50 m squares
+  const step=span>400?100:span>120?50:10,g=[];
+  for(let x=Math.floor((cx-W/2/sc)/step)*step;x<cx+W/2/sc;x+=step){const X=T([x,0])[0];g.push(`<line x1="${X}" y1="0" x2="${X}" y2="${H}"/>`)}
+  for(let y=Math.floor((cy-H/2/sc)/step)*step;y<cy+H/2/sc;y+=step){const Y=T([0,y])[1];g.push(`<line x1="0" y1="${Y}" x2="${W}" y2="${Y}"/>`)}
+  const pts=S.pts.map(q=>T(xy(q)));
+  let s=`<g stroke="#232b36" stroke-width="1">${g.join('')}</g>`;
+  if(pts.length>1)s+=`<polygon points="${pts.map(v=>v.join(',')).join(' ')}" fill="rgba(255,90,31,.22)" stroke="#ff5a1f" stroke-width="3" stroke-linejoin="round"/>`;
+  s+=pts.map((v,i)=>`<circle cx="${v[0]}" cy="${v[1]}" r="${S.mode==='walk'&&S.pts.length>12?3:7}" fill="${i===0?'#fff':'#ff5a1f'}" stroke="#12181f" stroke-width="2"/>`).join('');
+  if(S.fix){const v=T(xy(S.fix)),r=Math.max(S.fix.acc*sc,6);
+    s+=`<circle cx="${v[0]}" cy="${v[1]}" r="${r}" fill="rgba(80,160,255,.18)" stroke="rgba(80,160,255,.5)"/><circle cx="${v[0]}" cy="${v[1]}" r="7" fill="#4aa3ff" stroke="#fff" stroke-width="2.5"/>`}
+  s+=`<text x="${W-12}" y="${H-12}" text-anchor="end" fill="#9aa5b1" font-size="12" font-family="Figtree,sans-serif">grid ${step} m</text>`;
+  svg.innerHTML=s;
+}
+
+function setGps(state,txt){
+  $('gpsDot').style.background=state==='ok'?'var(--ok)':state==='warn'?'var(--warn)':state==='bad'?'var(--bad)':'var(--mute)';
+  $('gpsTxt').textContent=txt;
+}
+function startGps(){
+  if(S.watch!==null)return true;
+  if(!navigator.geolocation){setGps('bad','No GPS');say('This browser has no location access.');return false}
+  setGps('warn','Finding…');
+  S.watch=navigator.geolocation.watchPosition(onFix,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:30000});
+  wake();return true;
+}
+function onFix(pos){
+  const c=pos.coords;S.fix={lat:c.latitude,lng:c.longitude,acc:c.accuracy};
+  const max=+$('maxAcc').value||12;
+  setGps(c.accuracy<=max/2?'ok':c.accuracy<=max?'warn':'bad','±'+fmt(c.accuracy*3.28084)+' ft');
+  if(S.sampling&&c.accuracy<=max*1.5)S.sampling.push(S.fix);
+  if(S.walking&&c.accuracy<=max){
+    const last=S.pts[S.pts.length-1];
+    if(!last||dist(last,S.fix)>=(+$('spacing').value||3))S.pts.push({lat:S.fix.lat,lng:S.fix.lng});
+  }
+  render();
+}
+function onErr(e){
+  setGps('bad',e.code===1?'Blocked':'No signal');
+  say(e.code===1?'Location permission denied. Allow it in your browser settings.':'GPS error: '+e.message);
+}
+let lock=null;
+async function wake(){try{if('wakeLock' in navigator&&!lock){lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>lock=null)}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.watch!==null)wake()});
+
+function markCorner(){
+  if(S.sampling||!startGps())return;
+  const secs=Math.max(1,+$('avgSec').value||6);S.sampling=[];
+  let left=secs;const btn=$('main');btn.disabled=true;btn.textContent=`Hold still… ${left}`;
+  const t=setInterval(()=>{
+    left--;
+    if(left>0){btn.textContent=`Hold still… ${left}`;return}
+    clearInterval(t);
+    let smp=S.sampling;S.sampling=null;btn.disabled=false;btn.textContent='Mark corner';
+    if(!smp.length&&S.fix)smp=[S.fix];
+    if(!smp.length){say('No usable GPS reading yet. Wait for the dot to go green and try again.');return}
+    let w=0,la=0,ln=0,acc=0;
+    for(const q of smp){const k=1/Math.max(q.acc,1)**2;w+=k;la+=q.lat*k;ln+=q.lng*k;acc+=q.acc}
+    S.pts.push({lat:la/w,lng:ln/w});
+    say(`Corner ${S.pts.length} marked from ${smp.length} reading${smp.length>1?'s':''} (avg ±${fmt(acc/smp.length*3.28084)} ft).`);
+    render();
+  },1000);
+}
+function toggleWalk(){
+  if(!S.walking){if(!startGps())return;S.walking=true;$('main').textContent='Stop walking';$('main').classList.add('on');say('Walking. Points drop automatically as you move.')}
+  else{S.walking=false;$('main').textContent='Start walking';$('main').classList.remove('on');say(`Stopped. ${S.pts.length} points.`)}
+}
+function setMode(m){
+  if(S.walking)toggleWalk();
+  S.mode=m;$('mCorner').setAttribute('aria-pressed',m==='corner');$('mWalk').setAttribute('aria-pressed',m==='walk');
+  $('main').textContent=m==='corner'?'Mark corner':'Start walking';render();
+}
+
+function geojson(p,name){
+  const ring=p.map(q=>[+q.lng.toFixed(7),+q.lat.toFixed(7)]);ring.push(ring[0]);
+  return {type:'Feature',properties:{name:name||'Measurement',area_sqft:Math.round(area(p)*10.7639104),acres:+(area(p)/4046.8564224).toFixed(4),perimeter_ft:Math.round(perim(p)*3.28084)},geometry:{type:'Polygon',coordinates:[ring]}};
+}
+function textOut(){
+  const a=area(S.pts);
+  return `${$('name').value||'Measurement'}\nArea: ${fmtU(a,'ac')} acres (${fmtU(a,'sqft')} sq ft)\nPerimeter: ${fmt(perim(S.pts)*3.28084)} ft\n\nlat,lng\n`+S.pts.map(q=>q.lat.toFixed(7)+','+q.lng.toFixed(7)).join('\n');
+}
+function renderList(){
+  $('list').innerHTML=S.saved.length?S.saved.map((m,i)=>`<li><div><b>${esc(m.name)}</b><span>${fmtU(area(m.pts),'ac')} ac · ${fmtU(area(m.pts),'sqft')} sq ft · ${esc(new Date(m.t).toLocaleDateString())}</span></div><button data-load="${i}">Open</button><button data-del="${i}">Delete</button></li>`).join(''):'<li><span>Nothing saved yet.</span></li>';
+}
+
+$('mCorner').onclick=()=>setMode('corner');
+$('mWalk').onclick=()=>setMode('walk');
+$('main').onclick=()=>S.mode==='corner'?markCorner():toggleWalk();
+$('undo').onclick=()=>{S.pts.pop();render()};
+let clearArm=0;
+$('clear').onclick=()=>{
+  if(Date.now()-clearArm>3000){clearArm=Date.now();$('clear').textContent='Tap again';setTimeout(()=>$('clear').textContent='Clear',3000);return}
+  if(S.walking)toggleWalk();S.pts=[];$('clear').textContent='Clear';say('Cleared.');render();
+};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(textOut());say('Copied area and coordinates.')}catch(e){say('Copy was blocked by the browser.')}};
+$('units').onclick=e=>{const u=e.target.dataset.u;if(u){S.unit=u;ls.set('fa.unit',u);render()}};
+$('saveBtn').onclick=()=>{
+  if(S.pts.length<3)return;
+  const name=$('name').value.trim()||'Measurement '+(S.saved.length+1);
+  S.saved.unshift({name,t:Date.now(),pts:S.pts.slice()});ls.set('fa.saved',S.saved);renderList();
+  say(`Saved “${name}.”`);$('name').value='';
+};
+$('list').onclick=e=>{
+  const l=e.target.dataset.load,d=e.target.dataset.del;
+  if(l!==undefined){const m=S.saved[+l];if(S.walking)toggleWalk();S.pts=m.pts.slice();$('name').value=m.name;say(`Opened “${m.name}.”`);render();scrollTo({top:0,behavior:'smooth'})}
+  if(d!==undefined){S.saved.splice(+d,1);ls.set('fa.saved',S.saved);renderList()}
+};
+$('loadManual').onclick=()=>{
+  const pts=[];
+  for(const line of $('manual').value.split(/\n+/)){
+    const n=line.match(/-?\d+(\.\d+)?/g);if(!n||n.length<2)continue;
+    const lat=+n[0],lng=+n[1];if(Math.abs(lat)<=90&&Math.abs(lng)<=180)pts.push({lat,lng});
+  }
+  if(pts.length<3){say('Need at least 3 valid “lat, lng” lines.');return}
+  if(S.walking)toggleWalk();S.pts=pts;say(`Loaded ${pts.length} points.`);render();
+};
+$('dl').onclick=()=>{
+  if(S.pts.length<3){say('Need at least 3 points to export.');return}
+  const name=$('name').value.trim()||'measurement';
+  const b=new Blob([JSON.stringify({type:'FeatureCollection',features:[geojson(S.pts,name)]},null,2)],{type:'application/geo+json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name.replace(/[^\w-]+/g,'_')+'.geojson';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+};
+for(const id of ['avgSec','spacing','maxAcc']){const v=ls.get('fa.'+id,null);if(v!==null)$(id).value=v;$(id).onchange=()=>ls.set('fa.'+id,$(id).value)}
+
+if(!window.isSecureContext){$('warn').style.display='block';$('warn').textContent='GPS only works when this page is opened over https (or localhost). Hand-entered coordinates still work.'}
+S.pts=ls.get('fa.cur',[]);S.unit=ls.get('fa.unit','ac');S.saved=ls.get('fa.saved',[]);
+new ResizeObserver(draw).observe($('svg'));
+renderList();render();
+}
+</script>
+</body>
+</html>
