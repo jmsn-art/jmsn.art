@@ -84,6 +84,10 @@ input[type=text],input[type=number],textarea,select{width:100%;min-height:48px;b
   <button id="clear">Clear</button>
   <button id="copy">Copy</button>
 </div>
+<label class="lab" for="type" style="display:block;margin-top:12px">Type</label>
+<select id="type">
+  <option>Homesite</option><option>Building site</option><option>Non-ag</option><option>Ag</option><option>Other</option>
+</select>
 <div class="save">
   <input type="text" id="name" placeholder="Name this measurement" autocomplete="off">
   <button id="saveBtn">Save</button>
@@ -251,13 +255,13 @@ function setMode(m){
   $('main').textContent=m==='corner'?'Mark corner':'Start walking';render();
 }
 
-function geojson(p,name){
+function geojson(p,name,type){
   const ring=p.map(q=>[+q.lng.toFixed(7),+q.lat.toFixed(7)]);ring.push(ring[0]);
-  return {type:'Feature',properties:{name:name||'Measurement',area_sqft:Math.round(area(p)*10.7639104),acres:+(area(p)/4046.8564224).toFixed(4),perimeter_ft:Math.round(perim(p)*3.28084)},geometry:{type:'Polygon',coordinates:[ring]}};
+  return {type:'Feature',properties:{name:name||'Measurement',type:type||'',area_sqft:Math.round(area(p)*10.7639104),acres:+(area(p)/4046.8564224).toFixed(4),perimeter_ft:Math.round(perim(p)*3.28084)},geometry:{type:'Polygon',coordinates:[ring]}};
 }
 function textOut(){
   const a=area(S.pts);
-  return `${$('name').value||'Measurement'}\nArea: ${fmtU(a,'ac')} acres (${fmtU(a,'sqft')} sq ft)\nPerimeter: ${fmt(perim(S.pts)*3.28084)} ft\n\nlat,lng\n`+S.pts.map(q=>q.lat.toFixed(7)+','+q.lng.toFixed(7)).join('\n');
+  return `${$('name').value||'Measurement'}\nType: ${$('type').value}\nArea: ${fmtU(a,'ac')} acres (${fmtU(a,'sqft')} sq ft)\nPerimeter: ${fmt(perim(S.pts)*3.28084)} ft\n\nlat,lng\n`+S.pts.map(q=>q.lat.toFixed(7)+','+q.lng.toFixed(7)).join('\n');
 }
 // Shapefile (polygon, WGS84) + zip writer, no libraries. items: [{name,t,pts:[{lat,lng}]}]
 function shapefileZip(items,area,perim){
@@ -286,7 +290,7 @@ function shapefileZip(items,area,perim){
     o+=L;
   });
   // DBF
-  const F=[['NAME','C',50,0],['ACRES','N',14,4],['SQ_FT','N',14,0],['PERIM_FT','N',12,0],['POINTS','N',6,0],['DATE','C',10,0]];
+  const F=[['NAME','C',50,0],['TYPE','C',20,0],['ACRES','N',14,4],['SQ_FT','N',14,0],['PERIM_FT','N',12,0],['POINTS','N',6,0],['DATE','C',10,0]];
   const rl=1+F.reduce((s,f)=>s+f[2],0),hl=32+32*F.length+1;
   const dbf=new Uint8Array(hl+rl*items.length+1),dd=new DataView(dbf.buffer),now=new Date();
   dbf[0]=3;dbf[1]=now.getFullYear()-1900;dbf[2]=now.getMonth()+1;dbf[3]=now.getDate();
@@ -296,7 +300,7 @@ function shapefileZip(items,area,perim){
   dbf[hl-1]=0x0d;
   items.forEach((m,k)=>{
     const a=area(m.pts),d=new Date(m.t||Date.now());
-    const vals=[String(m.name||'Measurement').replace(/[^\x20-\x7e]/g,''),(a/4046.8564224).toFixed(4),Math.round(a*10.7639104)+'',Math.round(perim(m.pts)*3.28084)+'',m.pts.length+'',
+    const vals=[String(m.name||'Measurement').replace(/[^\x20-\x7e]/g,''),String(m.type||'').replace(/[^\x20-\x7e]/g,''),(a/4046.8564224).toFixed(4),Math.round(a*10.7639104)+'',Math.round(perim(m.pts)*3.28084)+'',m.pts.length+'',
       d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')];
     let at=hl+rl*k;dbf[at++]=0x20;
     F.forEach((f,i)=>{let v=vals[i].slice(0,f[2]);v=f[1]==='N'?v.padStart(f[2]):v.padEnd(f[2]);put(at,v);at+=f[2]});
@@ -331,7 +335,7 @@ function download(name,blob){
 }
 function renderList(){
   $('shpAll').disabled=!S.saved.length;
-  $('list').innerHTML=S.saved.length?S.saved.map((m,i)=>`<li><div><b>${esc(m.name)}</b><span>${fmtU(area(m.pts),'ac')} ac · ${fmtU(area(m.pts),'sqft')} sq ft · ${esc(new Date(m.t).toLocaleDateString())}</span></div><button data-load="${i}">Open</button><button data-del="${i}">Delete</button></li>`).join(''):'<li><span>Nothing saved yet.</span></li>';
+  $('list').innerHTML=S.saved.length?S.saved.map((m,i)=>`<li><div><b>${esc(m.name)}</b><span>${m.type?esc(m.type)+' · ':''}${fmtU(area(m.pts),'ac')} ac · ${fmtU(area(m.pts),'sqft')} sq ft · ${esc(new Date(m.t).toLocaleDateString())}</span></div><button data-load="${i}">Open</button><button data-del="${i}">Delete</button></li>`).join(''):'<li><span>Nothing saved yet.</span></li>';
 }
 
 $('mCorner').onclick=()=>setMode('corner');
@@ -348,12 +352,12 @@ $('units').onclick=e=>{const u=e.target.dataset.u;if(u){S.unit=u;ls.set('fa.unit
 $('saveBtn').onclick=()=>{
   if(S.pts.length<3)return;
   const name=$('name').value.trim()||'Measurement '+(S.saved.length+1);
-  S.saved.unshift({name,t:Date.now(),pts:S.pts.slice()});ls.set('fa.saved',S.saved);renderList();
+  S.saved.unshift({name,type:$('type').value,t:Date.now(),pts:S.pts.slice()});ls.set('fa.saved',S.saved);renderList();
   say(`Saved “${name}.”`);$('name').value='';
 };
 $('list').onclick=e=>{
   const l=e.target.dataset.load,d=e.target.dataset.del;
-  if(l!==undefined){const m=S.saved[+l];if(S.walking)toggleWalk();S.pts=m.pts.slice();$('name').value=m.name;say(`Opened “${m.name}.”`);render();scrollTo({top:0,behavior:'smooth'})}
+  if(l!==undefined){const m=S.saved[+l];if(S.walking)toggleWalk();S.pts=m.pts.slice();$('name').value=m.name;if(m.type)$('type').value=m.type;say(`Opened “${m.name}.”`);render();scrollTo({top:0,behavior:'smooth'})}
   if(d!==undefined){S.saved.splice(+d,1);ls.set('fa.saved',S.saved);renderList()}
 };
 $('loadManual').onclick=()=>{
@@ -368,18 +372,18 @@ $('loadManual').onclick=()=>{
 $('dl').onclick=()=>{
   if(S.pts.length<3){say('Need at least 3 points to export.');return}
   const name=$('name').value.trim()||'measurement';
-  download(name.replace(/[^\w-]+/g,'_')+'.geojson',new Blob([JSON.stringify({type:'FeatureCollection',features:[geojson(S.pts,name)]},null,2)],{type:'application/geo+json'}));
+  download(name.replace(/[^\w-]+/g,'_')+'.geojson',new Blob([JSON.stringify({type:'FeatureCollection',features:[geojson(S.pts,name,$('type').value)]},null,2)],{type:'application/geo+json'}));
 };
 $('shpBtn').onclick=()=>{
   if(S.pts.length<3){say('Need at least 3 points to export.');return}
-  const z=shapefileZip([{name:$('name').value.trim()||'Measurement',t:Date.now(),pts:S.pts}],area,perim);
+  const z=shapefileZip([{name:$('name').value.trim()||'Measurement',type:$('type').value,t:Date.now(),pts:S.pts}],area,perim);
   download(z.name,z.blob);say('Shapefile saved: '+z.name+' (WGS84).');
 };
 $('shpAll').onclick=()=>{
   if(!S.saved.length)return;
   const z=shapefileZip(S.saved,area,perim);download(z.name,z.blob);say(`Shapefile with ${S.saved.length} polygon${S.saved.length>1?'s':''} saved.`);
 };
-for(const id of ['avgSec','spacing','maxAcc']){const v=ls.get('fa.'+id,null);if(v!==null)$(id).value=v;$(id).onchange=()=>ls.set('fa.'+id,$(id).value)}
+for(const id of ['avgSec','spacing','maxAcc','type']){const v=ls.get('fa.'+id,null);if(v!==null)$(id).value=v;$(id).onchange=()=>ls.set('fa.'+id,$(id).value)}
 
 if(!window.isSecureContext){$('warn').style.display='block';$('warn').textContent='GPS only works when this page is opened over https (or localhost). Hand-entered coordinates still work.'}
 S.pts=ls.get('fa.cur',[]);S.unit=ls.get('fa.unit','ac');S.saved=ls.get('fa.saved',[]);
