@@ -86,7 +86,7 @@ input[type=text],input[type=number],textarea,select{width:100%;min-height:48px;b
 </div>
 <label class="lab" for="type" style="display:block;margin-top:12px">Type</label>
 <select id="type">
-  <option>Homesite</option><option>Building site</option><option>Non-ag</option><option>Ag</option><option>Other</option>
+  <option value="">(none)</option><option>Homesite</option><option>Building site</option><option>Non-ag</option><option>Ag</option><option>Other</option>
 </select>
 <div class="save">
   <input type="text" id="name" placeholder="Name this measurement" autocomplete="off">
@@ -137,7 +137,7 @@ summary{min-height:48px;display:flex;align-items:center;font-weight:700;cursor:p
 const $=id=>document.getElementById(id);
 const R=6378137,rad=d=>d*Math.PI/180;
 const UNITS=[['ac','acres',m=>m/4046.8564224],['sqft','sq ft',m=>m*10.7639104],['m2','m²',m=>m],['ha','ha',m=>m/1e4]];
-const S={pts:[],mode:'corner',watch:null,fix:null,walking:false,sampling:null,unit:'ac',saved:[]};
+const S={pts:[],mode:'corner',watch:null,fix:null,walking:false,sampling:null,sampleTimer:null,unit:'ac',saved:[]};
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 function area(p){
@@ -212,7 +212,7 @@ function onFix(pos){
   const c=pos.coords;S.fix={lat:c.latitude,lng:c.longitude,acc:c.accuracy};
   const max=+$('maxAcc').value||12;
   setGps(c.accuracy<=max/2?'ok':c.accuracy<=max?'warn':'bad','±'+fmt(c.accuracy*3.28084)+' ft');
-  if(S.sampling&&c.accuracy<=max*1.5)S.sampling.push(S.fix);
+  if(S.sampling&&c.accuracy<=max)S.sampling.push(S.fix);
   if(S.walking&&c.accuracy<=max){
     const last=S.pts[S.pts.length-1];
     if(!last||dist(last,S.fix)>=(+$('spacing').value||3))S.pts.push({lat:S.fix.lat,lng:S.fix.lng});
@@ -231,12 +231,11 @@ function markCorner(){
   if(S.sampling||!startGps())return;
   const secs=Math.max(1,+$('avgSec').value||6);S.sampling=[];
   let left=secs;const btn=$('main');btn.disabled=true;btn.textContent=`Hold still… ${left}`;
-  const t=setInterval(()=>{
+  S.sampleTimer=setInterval(()=>{
     left--;
     if(left>0){btn.textContent=`Hold still… ${left}`;return}
-    clearInterval(t);
+    clearInterval(S.sampleTimer);S.sampleTimer=null;
     let smp=S.sampling;S.sampling=null;btn.disabled=false;btn.textContent='Mark corner';
-    if(!smp.length&&S.fix)smp=[S.fix];
     if(!smp.length){say('No usable GPS reading yet. Wait for the dot to go green and try again.');return}
     let w=0,la=0,ln=0,acc=0;
     for(const q of smp){const k=1/Math.max(q.acc,1)**2;w+=k;la+=q.lat*k;ln+=q.lng*k;acc+=q.acc}
@@ -245,11 +244,18 @@ function markCorner(){
     render();
   },1000);
 }
+function cancelCorner(){
+  if(S.sampleTimer===null)return false;
+  clearInterval(S.sampleTimer);S.sampleTimer=null;S.sampling=null;
+  $('main').disabled=false;$('main').textContent='Mark corner';
+  return true;
+}
 function toggleWalk(){
   if(!S.walking){if(!startGps())return;S.walking=true;$('main').textContent='Stop walking';$('main').classList.add('on');say('Walking. Points drop automatically as you move.')}
   else{S.walking=false;$('main').textContent='Start walking';$('main').classList.remove('on');say(`Stopped. ${S.pts.length} points.`)}
 }
 function setMode(m){
+  cancelCorner();
   if(S.walking)toggleWalk();
   S.mode=m;$('mCorner').setAttribute('aria-pressed',m==='corner');$('mWalk').setAttribute('aria-pressed',m==='walk');
   $('main').textContent=m==='corner'?'Mark corner':'Start walking';render();
@@ -341,10 +347,14 @@ function renderList(){
 $('mCorner').onclick=()=>setMode('corner');
 $('mWalk').onclick=()=>setMode('walk');
 $('main').onclick=()=>S.mode==='corner'?markCorner():toggleWalk();
-$('undo').onclick=()=>{S.pts.pop();render()};
+$('undo').onclick=()=>{
+  if(cancelCorner()){say('Corner cancelled.');return}
+  S.pts.pop();render()
+};
 let clearArm=0;
 $('clear').onclick=()=>{
   if(Date.now()-clearArm>3000){clearArm=Date.now();$('clear').textContent='Tap again';setTimeout(()=>$('clear').textContent='Clear',3000);return}
+  cancelCorner();
   if(S.walking)toggleWalk();S.pts=[];$('clear').textContent='Clear';say('Cleared.');render();
 };
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(textOut());say('Copied area and coordinates.')}catch(e){say('Copy was blocked by the browser.')}};
@@ -357,7 +367,7 @@ $('saveBtn').onclick=()=>{
 };
 $('list').onclick=e=>{
   const l=e.target.dataset.load,d=e.target.dataset.del;
-  if(l!==undefined){const m=S.saved[+l];if(S.walking)toggleWalk();S.pts=m.pts.slice();$('name').value=m.name;if(m.type)$('type').value=m.type;say(`Opened “${m.name}.”`);render();scrollTo({top:0,behavior:'smooth'})}
+  if(l!==undefined){cancelCorner();const m=S.saved[+l];if(S.walking)toggleWalk();S.pts=m.pts.slice();$('name').value=m.name;$('type').value=m.type||'';say(`Opened “${m.name}.”`);render();scrollTo({top:0,behavior:'smooth'})}
   if(d!==undefined){S.saved.splice(+d,1);ls.set('fa.saved',S.saved);renderList()}
 };
 $('loadManual').onclick=()=>{
@@ -367,6 +377,7 @@ $('loadManual').onclick=()=>{
     const lat=+n[0],lng=+n[1];if(Math.abs(lat)<=90&&Math.abs(lng)<=180)pts.push({lat,lng});
   }
   if(pts.length<3){say('Need at least 3 valid “lat, lng” lines.');return}
+  cancelCorner();
   if(S.walking)toggleWalk();S.pts=pts;say(`Loaded ${pts.length} points.`);render();
 };
 $('dl').onclick=()=>{
