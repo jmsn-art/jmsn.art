@@ -88,6 +88,10 @@ input[type=text],input[type=number],textarea,select{width:100%;min-height:48px;b
   <input type="text" id="name" placeholder="Name this measurement" autocomplete="off">
   <button id="saveBtn">Save</button>
 </div>
+<div class="row" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+  <button id="shpBtn">Shapefile (.zip)</button>
+  <button id="dl">GeoJSON</button>
+</div>
 <div class="msg" id="msg" role="status"></div>
 
 <style>
@@ -104,6 +108,7 @@ summary{min-height:48px;display:flex;align-items:center;font-weight:700;cursor:p
 </style>
 <details>
   <summary>Saved measurements</summary>
+  <button id="shpAll" style="width:100%;margin-bottom:6px">Download all as one shapefile</button>
   <ul class="list" id="list"></ul>
 </details>
 <details>
@@ -118,7 +123,7 @@ summary{min-height:48px;display:flex;align-items:center;font-weight:700;cursor:p
   <summary>Enter coordinates by hand</summary>
   <p class="sub">One “lat, lng” per line, in order around the shape (the format Google Maps copies).</p>
   <textarea id="manual" rows="5" placeholder="41.2352, -95.9381&#10;41.2352, -95.9370&#10;41.2344, -95.9370"></textarea>
-  <div style="display:flex;gap:8px;margin:8px 0 12px"><button id="loadManual">Load points</button><button id="dl">Download GeoJSON</button></div>
+  <div style="display:flex;gap:8px;margin:8px 0 12px"><button id="loadManual">Load points</button></div>
 </details>
 <p class="sub" style="margin-top:16px">Phone GPS is usually good to about 3–5 m in the open. Use corner averaging and a clear sky for best results. Not a survey.</p>
 
@@ -157,7 +162,7 @@ function render(){
   $('units').innerHTML=UNITS.map(z=>`<button data-u="${z[0]}" aria-pressed="${z[0]===S.unit}">${z[1]}</button>`).join('');
   $('hint').style.display=p.length||S.fix?'none':'flex';
   $('undo').disabled=$('clear').disabled=!p.length;
-  $('copy').disabled=$('saveBtn').disabled=p.length<3;
+  $('copy').disabled=$('saveBtn').disabled=$('shpBtn').disabled=$('dl').disabled=p.length<3;
   draw();
   ls.set('fa.cur',p);
 }
@@ -254,7 +259,78 @@ function textOut(){
   const a=area(S.pts);
   return `${$('name').value||'Measurement'}\nArea: ${fmtU(a,'ac')} acres (${fmtU(a,'sqft')} sq ft)\nPerimeter: ${fmt(perim(S.pts)*3.28084)} ft\n\nlat,lng\n`+S.pts.map(q=>q.lat.toFixed(7)+','+q.lng.toFixed(7)).join('\n');
 }
+// Shapefile (polygon, WGS84) + zip writer, no libraries. items: [{name,t,pts:[{lat,lng}]}]
+function shapefileZip(items,area,perim){
+  const PRJ='GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]';
+  const rings=items.map(m=>{
+    let r=m.pts.map(q=>[q.lng,q.lat]),s=0;
+    for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];s+=a[0]*b[1]-b[0]*a[1]}
+    if(s>0)r.reverse(); // outer ring must be clockwise
+    r.push(r[0]);return r;
+  });
+  const bb=pts=>{let a=[Infinity,Infinity,-Infinity,-Infinity];for(const p of pts){a[0]=Math.min(a[0],p[0]);a[1]=Math.min(a[1],p[1]);a[2]=Math.max(a[2],p[0]);a[3]=Math.max(a[3],p[1])}return a};
+  const all=bb(rings.flat());
+  const recLen=r=>44+4+16*r.length; // content bytes: type4+bbox32+parts4+pts4+partIdx4+pts16n
+  const shpLen=100+rings.reduce((s,r)=>s+8+recLen(r),0),shxLen=100+8*rings.length;
+  const header=(dv,len)=>{dv.setInt32(0,9994);dv.setInt32(24,len/2);dv.setInt32(28,1000,true);dv.setInt32(32,5,true);all.forEach((v,i)=>dv.setFloat64(36+8*i,v,true))};
+  const shp=new DataView(new ArrayBuffer(shpLen)),shx=new DataView(new ArrayBuffer(shxLen));
+  header(shp,shpLen);header(shx,shxLen);
+  let o=100;
+  rings.forEach((r,i)=>{
+    const L=recLen(r);
+    shx.setInt32(100+8*i,o/2);shx.setInt32(104+8*i,L/2);
+    shp.setInt32(o,i+1);shp.setInt32(o+4,L/2);o+=8;
+    shp.setInt32(o,5,true);bb(r).forEach((v,j)=>shp.setFloat64(o+4+8*j,v,true));
+    shp.setInt32(o+36,1,true);shp.setInt32(o+40,r.length,true);shp.setInt32(o+44,0,true);
+    r.forEach((p,j)=>{shp.setFloat64(o+48+16*j,p[0],true);shp.setFloat64(o+56+16*j,p[1],true)});
+    o+=L;
+  });
+  // DBF
+  const F=[['NAME','C',50,0],['ACRES','N',14,4],['SQ_FT','N',14,0],['PERIM_FT','N',12,0],['POINTS','N',6,0],['DATE','C',10,0]];
+  const rl=1+F.reduce((s,f)=>s+f[2],0),hl=32+32*F.length+1;
+  const dbf=new Uint8Array(hl+rl*items.length+1),dd=new DataView(dbf.buffer),now=new Date();
+  dbf[0]=3;dbf[1]=now.getFullYear()-1900;dbf[2]=now.getMonth()+1;dbf[3]=now.getDate();
+  dd.setUint32(4,items.length,true);dd.setUint16(8,hl,true);dd.setUint16(10,rl,true);
+  const put=(at,s)=>{for(let i=0;i<s.length;i++)dbf[at+i]=s.charCodeAt(i)&0x7f};
+  F.forEach((f,i)=>{const b=32+32*i;put(b,f[0]);dbf[b+11]=f[1].charCodeAt(0);dbf[b+16]=f[2];dbf[b+17]=f[3]});
+  dbf[hl-1]=0x0d;
+  items.forEach((m,k)=>{
+    const a=area(m.pts),d=new Date(m.t||Date.now());
+    const vals=[String(m.name||'Measurement').replace(/[^\x20-\x7e]/g,''),(a/4046.8564224).toFixed(4),Math.round(a*10.7639104)+'',Math.round(perim(m.pts)*3.28084)+'',m.pts.length+'',
+      d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')];
+    let at=hl+rl*k;dbf[at++]=0x20;
+    F.forEach((f,i)=>{let v=vals[i].slice(0,f[2]);v=f[1]==='N'?v.padStart(f[2]):v.padEnd(f[2]);put(at,v);at+=f[2]});
+  });
+  dbf[dbf.length-1]=0x1a;
+  // ZIP (stored)
+  const enc=s=>new TextEncoder().encode(s);
+  const crcT=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;crcT[n]=c>>>0}
+  const crc=u=>{let c=0xffffffff;for(const b of u)c=crcT[(c^b)&255]^(c>>>8);return(c^0xffffffff)>>>0};
+  const base=items.length===1?String(items[0].name||'measurement').replace(/[^\w-]+/g,'_').slice(0,40)||'measurement':'field_area';
+  const files=[['.shp',new Uint8Array(shp.buffer)],['.shx',new Uint8Array(shx.buffer)],['.dbf',dbf],['.prj',enc(PRJ)],['.cpg',enc('ASCII')]].map(([e,d])=>[enc(base+e),d]);
+  const parts=[],cd=[];let off=0;
+  const tm=(now.getHours()<<11)|(now.getMinutes()<<5)|(now.getSeconds()>>1),dt=((now.getFullYear()-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate();
+  for(const [n,d] of files){
+    const c=crc(d),h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(10,tm,true);h.setUint16(12,dt,true);
+    h.setUint32(14,c,true);h.setUint32(18,d.length,true);h.setUint32(22,d.length,true);h.setUint16(26,n.length,true);
+    parts.push(new Uint8Array(h.buffer),n,d);
+    const e=new DataView(new ArrayBuffer(46));
+    e.setUint32(0,0x02014b50,true);e.setUint16(4,20,true);e.setUint16(6,20,true);e.setUint16(12,tm,true);e.setUint16(14,dt,true);
+    e.setUint32(16,c,true);e.setUint32(20,d.length,true);e.setUint32(24,d.length,true);e.setUint16(28,n.length,true);e.setUint32(42,off,true);
+    cd.push(new Uint8Array(e.buffer),n);
+    off+=30+n.length+d.length;
+  }
+  const cdSize=cd.reduce((s,u)=>s+u.length,0),end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true);end.setUint16(8,files.length,true);end.setUint16(10,files.length,true);end.setUint32(12,cdSize,true);end.setUint32(16,off,true);
+  return {name:base+'.zip',blob:new Blob([...parts,...cd,new Uint8Array(end.buffer)],{type:'application/zip'})};
+}
+function download(name,blob){
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
 function renderList(){
+  $('shpAll').disabled=!S.saved.length;
   $('list').innerHTML=S.saved.length?S.saved.map((m,i)=>`<li><div><b>${esc(m.name)}</b><span>${fmtU(area(m.pts),'ac')} ac · ${fmtU(area(m.pts),'sqft')} sq ft · ${esc(new Date(m.t).toLocaleDateString())}</span></div><button data-load="${i}">Open</button><button data-del="${i}">Delete</button></li>`).join(''):'<li><span>Nothing saved yet.</span></li>';
 }
 
@@ -292,9 +368,16 @@ $('loadManual').onclick=()=>{
 $('dl').onclick=()=>{
   if(S.pts.length<3){say('Need at least 3 points to export.');return}
   const name=$('name').value.trim()||'measurement';
-  const b=new Blob([JSON.stringify({type:'FeatureCollection',features:[geojson(S.pts,name)]},null,2)],{type:'application/geo+json'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name.replace(/[^\w-]+/g,'_')+'.geojson';
-  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  download(name.replace(/[^\w-]+/g,'_')+'.geojson',new Blob([JSON.stringify({type:'FeatureCollection',features:[geojson(S.pts,name)]},null,2)],{type:'application/geo+json'}));
+};
+$('shpBtn').onclick=()=>{
+  if(S.pts.length<3){say('Need at least 3 points to export.');return}
+  const z=shapefileZip([{name:$('name').value.trim()||'Measurement',t:Date.now(),pts:S.pts}],area,perim);
+  download(z.name,z.blob);say('Shapefile saved: '+z.name+' (WGS84).');
+};
+$('shpAll').onclick=()=>{
+  if(!S.saved.length)return;
+  const z=shapefileZip(S.saved,area,perim);download(z.name,z.blob);say(`Shapefile with ${S.saved.length} polygon${S.saved.length>1?'s':''} saved.`);
 };
 for(const id of ['avgSec','spacing','maxAcc']){const v=ls.get('fa.'+id,null);if(v!==null)$(id).value=v;$(id).onchange=()=>ls.set('fa.'+id,$(id).value)}
 
