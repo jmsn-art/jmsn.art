@@ -46,7 +46,7 @@ main{display:grid;gap:22px;max-width:1160px;margin:auto;padding:0 20px 40px}
 <main>
 <section class="table" aria-label="Board">
   <div class="seat"><b id="topName"></b><span class="took" id="topTook"></span></div>
-  <div class="board"><svg id="svg" viewBox="-14 -20 468 474" aria-hidden="true"></svg><div class="grid" id="grid"></div></div>
+  <div class="board"><svg id="svg" viewBox="-14 -20 468 474" aria-hidden="true"></svg><div class="grid" id="grid"></div><p id="bubble" hidden></p></div>
   <div class="seat"><b id="botName"></b><span class="took" id="botTook"></span></div>
 </section>
 <style>
@@ -57,6 +57,10 @@ h1{font-size:clamp(32px,4.4vw,46px);line-height:1.02;letter-spacing:-1.6px;font-
 #moves{max-height:190px;overflow-y:auto;display:grid;grid-template-columns:34px 1fr 1fr;gap:2px 8px;margin:0;font-variant-numeric:tabular-nums}#moves i{font-style:normal;color:var(--muted)}
 #games{display:grid;gap:6px}#games button{display:flex;justify-content:space-between;gap:12px;text-align:left}
 #note{color:var(--red)}
+#log{display:grid;gap:6px;max-height:220px;overflow-y:auto;align-content:start}#log p{max-width:88%;justify-self:start;padding:8px 14px;border-radius:18px 18px 18px 4px;background:#ecebe3;overflow-wrap:anywhere;line-height:1.35}
+#log .me{justify-self:end;background:var(--ink);color:var(--paper);border-radius:18px 18px 4px 18px}#log .wait{opacity:.62}
+#say{display:flex;gap:8px;margin:0}#say input{flex:1}
+#bubble{position:absolute;z-index:2;left:3%;top:3%;max-width:80%;margin:0;padding:10px 16px;border-radius:4px 20px 20px 20px;background:#fffdf7;box-shadow:0 6px 24px #0006;pointer-events:none;overflow-wrap:anywhere;line-height:1.3}
 dialog{border:0;border-radius:18px;padding:22px;background:var(--paper);color:var(--ink);box-shadow:0 20px 70px #0005}dialog::backdrop{background:#20211f66}
 #promo .row{margin-top:14px}#promo button{padding:8px;border-radius:14px}#promo svg{display:block;width:58px;height:58px}
 </style>
@@ -75,6 +79,8 @@ dialog{border:0;border-radius:18px;padding:22px;background:var(--paper);color:va
     <div id="invite" class="card"><h2 id="inviteHead"></h2><label class="small" for="link" id="inviteText"></label>
       <input id="link" readonly><div class="row"><button class="main" id="copy">Copy link</button><button id="share" hidden>Share</button></div></div>
     <div id="offer" class="card" hidden><h2>Your friend offers a draw</h2><div class="row"><button class="main" id="drawYes">Accept</button><span class="small" style="align-self:center">or just make your move</span></div></div>
+    <div id="chat" class="card"><h2>Trash talk</h2><div id="log" role="log" aria-label="Messages" tabindex="0"></div>
+      <form id="say"><input id="words" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="Message to your friend" placeholder="Say something"><button>Send</button></form><p class="small" id="chatNote" hidden></p></div>
     <div class="card"><h2>Moves</h2><div id="moves" tabindex="0" aria-label="Move list"></div></div>
     <div class="card"><div class="row"><button class="main" id="again" hidden>Rematch</button><button id="undo">Undo</button><button id="draw">Offer draw</button><button id="resign">Resign</button><button id="turn">Turn their pieces</button><button id="back">All games</button></div></div>
   </div>
@@ -102,6 +108,27 @@ const store={
 const uci=m=>m.from+m.to+(m.promotion||''),legal=c=>c.moves({verbose:true}).map(uci).sort();
 const make=(c,u)=>c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
 const codeOf=g=>`${g.id}-${g.hostSide}${g.st}-${g.enc}`;
+/* Messages travel live, or after a ~ in the link: those the friend has not confirmed, plus the last one of theirs we have. */
+const tidy=t=>typeof t==='string'?t.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,200):'';
+const okId=i=>typeof i==='string'&&/^[a-z0-9]{8}$/.test(i);
+const newId=()=>[...crypto.getRandomValues(new Uint8Array(8))].map(n=>(n%36).toString(36)).join('');
+const unsent=()=>g.chat.filter(m=>m.me&&!m.got);
+function pack(){
+  const m=unsent().slice(0,6).map(x=>[x.id,x.text]),last=g.chat.filter(x=>!x.me).pop();
+  if(!m.length&&!last)return'';
+  return'~'+btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({m,a:last?last.id:''})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function unpack(t){try{return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))))}catch{return null}}
+function heard(d){
+  if(!g||g.local||!d||typeof d!=='object')return;
+  let news=null,changed=false;
+  if(okId(d.a)){const i=g.chat.findIndex(m=>m.me&&m.id===d.a);if(i>=0)g.chat.slice(0,i+1).forEach(m=>{if(m.me&&!m.got){m.got=true;changed=true}})}
+  if(Array.isArray(d.m))for(const x of d.m.slice(0,100)){if(!Array.isArray(x)||!okId(x[0]))continue;const text=tidy(x[1]);if(!text||g.chat.some(m=>m.id===x[0]))continue;g.chat.push(news={id:x[0],text});changed=true}
+  if(!changed)return;
+  g.chat=g.chat.slice(-100);save();panel();if(news)pop(news.text);
+}
+let popTimer=0;
+function pop(t){$('bubble').textContent=t;show('bubble',true);clearTimeout(popTimer);popTimer=setTimeout(()=>show('bubble',false),6000);if(document.hidden)document.title='New message · Art Circle chess'}
 function read(code){
   const m=/^([a-z0-9]{8})-([wb])([0-5])-((?:[a-z0-9]{2}){0,1000})$/.exec(String(code).trim());
   if(!m)return null;
@@ -194,10 +221,15 @@ function panel(){
   show('net',online&&!done);$('net').className='small'+(net.live?' live':'');
   $('netText').textContent=net.live?'Your friend is here. Moves arrive live.':!onSite?'Play by link here. Live play works on jmsn.art.':h.length?'Your friend isn’t here right now. The game is saved.':'Waiting for your friend to open the link.';
   /* Whoever made the latest change (a move, a draw offer or answer, a resignation) keeps the link until the friend replies. */
-  show('invite',online&&!net.live&&g.owe);
-  $('inviteHead').textContent=g.st>3?'Send your resignation':g.st===3?'Send your answer':g.st?'Send your draw offer':h.length?'Send your move':'Invite your friend';
-  $('inviteText').textContent=g.st>2?'Text them this link so they see how the game ended.':h.length||g.st?'Text them this link. It holds the whole game, so they can answer whenever they like.':'Send this link to one friend. Whoever opens it plays '+SIDE[other(g.me)]+'.';
-  $('link').value=base+'#'+codeOf(g);
+  const waiting=online?unsent():[];show('invite',online&&!net.live&&(g.owe||waiting.length>0));
+  $('inviteHead').textContent=!g.owe?'Send your message':g.st>3?'Send your resignation':g.st===3?'Send your answer':g.st?'Send your draw offer':h.length?'Send your move':'Invite your friend';
+  $('inviteText').textContent=!g.owe?(done?'Text them this link to get the last word in.':'Text them this link, or make your move first and send both at once.'):g.st>2?'Text them this link so they see how the game ended.':h.length||g.st?'Text them this link. It holds the whole game, so they can answer whenever they like.':'Send this link to one friend. Whoever opens it plays '+SIDE[other(g.me)]+'.';
+  $('link').value=base+'#'+codeOf(g)+(online?pack():'');
+  show('chat',online);
+  if(online){
+    $('log').replaceChildren(...g.chat.map(m=>{const e=document.createElement('p');e.textContent=m.text;e.className=m.me?'me'+(m.got?'':' wait'):'';e.setAttribute('aria-label',(m.me?'You: ':'Friend: ')+m.text);return e}));$('log').scrollTop=1e6;show('log',g.chat.length>0);
+    show('chatNote',waiting.length>0&&!net.live);$('chatNote').textContent='Faded messages go with your link.';
+  }
   show('offer',online&&!done&&g.st===(g.me==='w'?2:1));
   show('again',done);show('undo',g.local&&h.length>0);show('draw',!done&&!(online&&g.st===(g.me==='w'?2:1)));show('resign',!done);
   const asked=online&&g.st===(g.me==='w'?1:2);$('draw').textContent=g.local?'Call it a draw':asked?'Draw offered':'Offer draw';$('draw').disabled=asked;
@@ -208,12 +240,12 @@ const paint=()=>{draw();panel()};
 
 function save(){
   if(!g)return;
-  store.set('g:'+g.id,{code:codeOf(g),me:g.me,host:g.host,local:g.local,owe:g.owe,t:Date.now()});
+  store.set('g:'+g.id,{code:codeOf(g),me:g.me,host:g.host,local:g.local,owe:g.owe,chat:g.chat,t:Date.now()});
   if(onSite)try{history.replaceState(null,'','#'+codeOf(g))}catch{}
 }
 function open(s,from){
   const r=read(s.code);if(!r)return note('That game couldn’t be read. Ask your friend to send the link again.');
-  net.stop();pick=null;sure=0;note('');g={...r,me:s.me,host:!!s.host,local:!!s.local,owe:s.owe??(r.enc?r.chess.turn()!==s.me:!!s.host)};save();if(!g.local&&onSite)net.start();paint();
+  net.stop();pick=null;sure=0;note('');show('bubble',false);g={...r,me:s.me,host:!!s.host,local:!!s.local,chat:Array.isArray(s.chat)?s.chat.filter(m=>m&&okId(m.id)&&tidy(m.text)).slice(-100):[],owe:s.owe??(r.enc?r.chess.turn()!==s.me:!!s.host)};save();if(!g.local&&onSite)net.start();paint();
 }
 function fresh(me,local){
   const a=crypto.getRandomValues(new Uint8Array(8)),id=[...a].map(n=>(n%36).toString(36)).join('');
@@ -229,11 +261,13 @@ function take(code){
   return g.enc.startsWith(r.enc)||r.enc===g.enc;
 }
 function fromLink(){
-  const code=decodeURIComponent(location.hash.slice(1));if(!code)return false;
+  let raw=location.hash.slice(1);try{raw=decodeURIComponent(raw)}catch{}
+  const[code,mail]=raw.split('~');if(!code)return false;
   const r=read(code);if(!r){note('That link is incomplete. Ask your friend to copy it again.');return false}
   const s=store.get('g:'+r.id);
   if(s){if(!g||g.id!==r.id)open(s);if(!take(code))note('That link doesn’t match your copy of the game, so yours was kept.');else net.send()}
   else open({code,me:other(r.hostSide),host:false});
+  if(mail)heard(unpack(mail));
   return true;
 }
 
@@ -275,14 +309,16 @@ const net={live:false,peer:null,links:new Set(),run:0,timer:0,
     p.on('disconnected',()=>{if(run===this.run&&!this.live)later()});
   },
   bind(c,run,later){
-    c.on('open',()=>{if(run!==this.run)return c.close();c.seen=Date.now();this.links.add(c);this.mark();c.send({code:codeOf(g)})});
+    c.on('open',()=>{if(run!==this.run)return c.close();c.seen=Date.now();this.links.add(c);this.mark();c.send({code:codeOf(g)});this.mail(c)});
     c.on('data',d=>{if(run!==this.run||!d)return;c.seen=Date.now();
       if(typeof d.code==='string'){const was=codeOf(g);take(d.code);if(codeOf(g)!==was)this.send(c);else if(g.enc.length>(d.code.split('-')[2]||'').length)c.send({code:was})}
-      if(typeof d.next==='string'&&over()){const r=read(d.next);if(r&&!r.enc)open({code:d.next,me:other(r.hostSide),host:false})}});
+      if(d.m||d.a){heard(d);const l=g.chat.filter(x=>!x.me).pop();if(Array.isArray(d.m)&&d.m.length&&l)c.send({a:l.id})}
+      if(typeof d.next==='string'&&over()){const r=read(d.next);if(r&&!r.enc)open({code:d.next,me:other(r.hostSide),host:false,chat:g.chat})}});
     const end=()=>{if(this.links.delete(c)&&run===this.run)this.mark();if(run===this.run)later()};
     c.on('close',end);c.on('error',end);
   },
   send(not){for(const c of this.links)if(c!==not&&c.open)c.send({code:codeOf(g)})},
+  mail(c){const m=unsent().map(x=>[x.id,x.text]),l=g.chat.filter(x=>!x.me).pop();if((m.length||l)&&c.open)c.send({m,a:l?l.id:''})},
   mark(){const v=this.links.size>0;if(v!==this.live){this.live=v;panel()}},
   stop(){this.run++;clearTimeout(this.timer);for(const c of this.links)c.close();this.links.clear();this.live=false;if(this.peer)this.peer.destroy();this.peer=null}
 };
@@ -290,17 +326,18 @@ setInterval(()=>{for(const c of net.links){if(Date.now()-c.seen>14000)c.close();
   /* A first contact that hangs without an error is tried again. */
   if(g&&!g.local&&onSite&&!net.live&&!net.loading&&Date.now()-net.since>(g.host?30000:9000)&&(!g.host||!net.peer||net.peer.disconnected||net.peer.destroyed))net.start();
 },4000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&g&&!g.local&&onSite&&!net.live)net.start()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)panel();if(!document.hidden&&g&&!g.local&&onSite&&!net.live)net.start()});
 
 $('newW').onclick=()=>open(fresh('w'));$('newB').onclick=()=>open(fresh('b'));$('newL').onclick=()=>open(fresh('w',true));
-$('back').onclick=()=>{net.stop();g=null;pick=null;note('');if(onSite)try{history.replaceState(null,'',location.pathname)}catch{}paint()};
-$('again').onclick=()=>{const s=fresh(g.local?'w':other(g.me),g.local);for(const c of net.links)c.send({next:s.code});setTimeout(()=>open(s),net.live?400:0)};
+$('back').onclick=()=>{net.stop();show('bubble',false);g=null;pick=null;note('');if(onSite)try{history.replaceState(null,'',location.pathname)}catch{}paint()};
+$('again').onclick=()=>{const s=fresh(g.local?'w':other(g.me),g.local);s.chat=g.chat;for(const c of net.links)c.send({next:s.code});setTimeout(()=>open(s),net.live?400:0)};
 $('undo').onclick=()=>{g.enc=g.enc.slice(0,-2);g.st=0;g.chess=read(codeOf(g)).chess;pick=null;save();paint()};
 const settle=st=>{g.st=st;g.owe=true;pick=null;sure=0;save();net.send();paint()};
 $('draw').onclick=()=>settle(g.local?3:g.me==='w'?1:2);$('drawYes').onclick=()=>settle(3);
 $('resign').onclick=()=>{if(!sure){sure=1;panel();clearTimeout(sureTimer);sureTimer=setTimeout(()=>{sure=0;if(g)panel()},4000);return}settle((g.local?g.chess.turn():g.me)==='w'?4:5)};
 $('turn').onclick=()=>{facing=!facing;store.set('facing',facing);paint()};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('link').value);$('copy').textContent='Copied'}catch{$('link').focus();$('link').select();$('copy').textContent='Press copy now'}setTimeout(()=>$('copy').textContent='Copy link',2200)};
+$('say').onsubmit=e=>{e.preventDefault();const text=tidy($('words').value);if(!text||!g||g.local)return;g.chat.push({id:newId(),text,me:true});g.chat=g.chat.slice(-100);$('words').value='';save();panel();for(const c of net.links)net.mail(c)};
 $('link').onfocus=()=>$('link').select();
 if(onSite&&navigator.share){show('share',true);$('share').onclick=()=>navigator.share({title:'Art Circle chess',url:$('link').value}).catch(()=>{})}
 addEventListener('hashchange',fromLink);
