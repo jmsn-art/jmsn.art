@@ -114,7 +114,7 @@ const okId=i=>typeof i==='string'&&/^[a-z0-9]{8}$/.test(i);
 const newId=()=>[...crypto.getRandomValues(new Uint8Array(8))].map(n=>(n%36).toString(36)).join('');
 const unsent=()=>g.chat.filter(m=>m.me&&!m.got);
 function pack(){
-  const m=unsent().slice(0,6).map(x=>[x.id,x.text]),last=g.chat.filter(x=>!x.me).pop();
+  const m=unsent().map(x=>[x.id,x.text]),last=g.chat.filter(x=>!x.me).pop();
   if(!m.length&&!last)return'';
   return'~'+btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({m,a:last?last.id:''})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
@@ -337,7 +337,10 @@ $('draw').onclick=()=>settle(g.local?3:g.me==='w'?1:2);$('drawYes').onclick=()=>
 $('resign').onclick=()=>{if(!sure){sure=1;panel();clearTimeout(sureTimer);sureTimer=setTimeout(()=>{sure=0;if(g)panel()},4000);return}settle((g.local?g.chess.turn():g.me)==='w'?4:5)};
 $('turn').onclick=()=>{facing=!facing;store.set('facing',facing);paint()};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('link').value);$('copy').textContent='Copied'}catch{$('link').focus();$('link').select();$('copy').textContent='Press copy now'}setTimeout(()=>$('copy').textContent='Copy link',2200)};
-$('say').onsubmit=e=>{e.preventDefault();const text=tidy($('words').value);if(!text||!g||g.local)return;g.chat.push({id:newId(),text,me:true});g.chat=g.chat.slice(-100);$('words').value='';save();panel();for(const c of net.links)net.mail(c)};
+$('say').onsubmit=e=>{e.preventDefault();const text=tidy($('words').value);if(!text||!g||g.local)return;
+  /* Everything waiting has to fit in one link that texts cleanly. */
+  if(!net.live&&new TextEncoder().encode(unsent().map(m=>m.text).join('')+text).length>900)return note('Your link is full. Send it, and you can say more once your friend replies.');
+  note('');g.chat.push({id:newId(),text,me:true});g.chat=g.chat.slice(-100);$('words').value='';save();panel();for(const c of net.links)net.mail(c)};
 $('link').onfocus=()=>$('link').select();
 if(onSite&&navigator.share){show('share',true);$('share').onclick=()=>navigator.share({title:'Art Circle chess',url:$('link').value}).catch(()=>{})}
 addEventListener('hashchange',fromLink);
