@@ -193,9 +193,10 @@ function panel(){
   const online=!g.local;
   show('net',online&&!done);$('net').className='small'+(net.live?' live':'');
   $('netText').textContent=net.live?'Your friend is here. Moves arrive live.':!onSite?'Play by link here. Live play works on jmsn.art.':h.length?'Your friend isn’t here right now. The game is saved.':'Waiting for your friend to open the link.';
-  show('invite',online&&!net.live&&!(done&&yours)&&!(yours&&!done&&(h.length>0||!g.host)));
-  $('inviteHead').textContent=h.length?'Send your move':'Invite your friend';
-  $('inviteText').textContent=h.length?'Text them this link. It holds the whole game, so they can answer whenever they like.':'Send this link to one friend. Whoever opens it plays '+SIDE[other(g.me)]+'.';
+  /* Whoever made the latest change (a move, a draw offer or answer, a resignation) keeps the link until the friend replies. */
+  show('invite',online&&!net.live&&g.owe);
+  $('inviteHead').textContent=g.st>3?'Send your resignation':g.st===3?'Send your answer':g.st?'Send your draw offer':h.length?'Send your move':'Invite your friend';
+  $('inviteText').textContent=g.st>2?'Text them this link so they see how the game ended.':h.length||g.st?'Text them this link. It holds the whole game, so they can answer whenever they like.':'Send this link to one friend. Whoever opens it plays '+SIDE[other(g.me)]+'.';
   $('link').value=base+'#'+codeOf(g);
   show('offer',online&&!done&&g.st===(g.me==='w'?2:1));
   show('again',done);show('undo',g.local&&h.length>0);show('draw',!done&&!(online&&g.st===(g.me==='w'?2:1)));show('resign',!done);
@@ -207,12 +208,12 @@ const paint=()=>{draw();panel()};
 
 function save(){
   if(!g)return;
-  store.set('g:'+g.id,{code:codeOf(g),me:g.me,host:g.host,local:g.local,t:Date.now()});
+  store.set('g:'+g.id,{code:codeOf(g),me:g.me,host:g.host,local:g.local,owe:g.owe,t:Date.now()});
   if(onSite)try{history.replaceState(null,'','#'+codeOf(g))}catch{}
 }
 function open(s,from){
   const r=read(s.code);if(!r)return note('That game couldn’t be read. Ask your friend to send the link again.');
-  net.stop();pick=null;sure=0;note('');g={...r,me:s.me,host:!!s.host,local:!!s.local};save();if(!g.local&&onSite)net.start();paint();
+  net.stop();pick=null;sure=0;note('');g={...r,me:s.me,host:!!s.host,local:!!s.local,owe:s.owe??(r.enc?r.chess.turn()!==s.me:!!s.host)};save();if(!g.local&&onSite)net.start();paint();
 }
 function fresh(me,local){
   const a=crypto.getRandomValues(new Uint8Array(8)),id=[...a].map(n=>(n%36).toString(36)).join('');
@@ -223,7 +224,7 @@ function take(code){
   const r=read(code);if(!r||!g||r.id!==g.id||r.hostSide!==g.hostSide)return false;
   const rank=n=>n>2?2:n?1:0;
   if(r.enc.startsWith(g.enc)&&(r.enc.length>g.enc.length||rank(r.st)>rank(g.st))&&!(over()&&g.st>2)){
-    g.enc=r.enc;g.st=r.st;g.chess=r.chess;pick=null;sure=0;if($('promo').open)$('promo').close();save();paint();return true;
+    g.enc=r.enc;g.st=r.st;g.chess=r.chess;g.owe=false;pick=null;sure=0;if($('promo').open)$('promo').close();save();paint();return true;
   }
   return g.enc.startsWith(r.enc)||r.enc===g.enc;
 }
@@ -238,7 +239,7 @@ function fromLink(){
 
 function go(u){
   const i=legal(g.chess).indexOf(u);if(i<0)return;
-  make(g.chess,u);g.enc+=i.toString(36).padStart(2,'0');g.st=0;pick=null;sure=0;note('');save();net.send();paint();
+  make(g.chess,u);g.enc+=i.toString(36).padStart(2,'0');g.st=0;g.owe=true;pick=null;sure=0;note('');save();net.send();paint();
 }
 function press(q){
   if(!mine())return;
@@ -295,7 +296,7 @@ $('newW').onclick=()=>open(fresh('w'));$('newB').onclick=()=>open(fresh('b'));$(
 $('back').onclick=()=>{net.stop();g=null;pick=null;note('');if(onSite)try{history.replaceState(null,'',location.pathname)}catch{}paint()};
 $('again').onclick=()=>{const s=fresh(g.local?'w':other(g.me),g.local);for(const c of net.links)c.send({next:s.code});setTimeout(()=>open(s),net.live?400:0)};
 $('undo').onclick=()=>{g.enc=g.enc.slice(0,-2);g.st=0;g.chess=read(codeOf(g)).chess;pick=null;save();paint()};
-const settle=st=>{g.st=st;pick=null;sure=0;save();net.send();paint()};
+const settle=st=>{g.st=st;g.owe=true;pick=null;sure=0;save();net.send();paint()};
 $('draw').onclick=()=>settle(g.local?3:g.me==='w'?1:2);$('drawYes').onclick=()=>settle(3);
 $('resign').onclick=()=>{if(!sure){sure=1;panel();clearTimeout(sureTimer);sureTimer=setTimeout(()=>{sure=0;if(g)panel()},4000);return}settle((g.local?g.chess.turn():g.me)==='w'?4:5)};
 $('turn').onclick=()=>{facing=!facing;store.set('facing',facing);paint()};
