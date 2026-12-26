@@ -12,7 +12,7 @@
     image.alt = link.querySelector('img').alt;
     document.querySelector('#ea-viewer-title').textContent = link.dataset.title;
     document.querySelector('#ea-position').textContent = `${index + 1} / ${links.length}`;
-    document.querySelector('#ea-original').href = link.href;
+    document.querySelector('#ea-collect').href = link.closest('.ea-work').querySelector('.ea-print').href;
   }
   links.forEach((link, i) => link.addEventListener('click', event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
